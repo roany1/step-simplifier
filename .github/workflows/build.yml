@@ -1,0 +1,83 @@
+name: Tests and builds
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries for Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libfontconfig1
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -q
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-15-intel        # Intel x86_64
+            name: macos-x86_64
+          - os: macos-15              # Apple Silicon arm64
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller
+      - name: PyInstaller
+        run: pyinstaller packaging/stepsimplifier.spec --noconfirm --clean
+      - name: Self-test (Windows)
+        if: runner.os == 'Windows'
+        run: dist\STEPSimplifier\STEPSimplifier.exe --selftest
+        shell: cmd
+      - name: Self-test and DMG (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "dist/STEP Simplifier.app/Contents/MacOS/STEPSimplifier" --selftest
+          codesign --force --deep --sign - "dist/STEP Simplifier.app"
+          hdiutil create -volname "STEP Simplifier" -srcfolder "dist/STEP Simplifier.app" -ov -format UDZO "dist/STEPSimplifier-${{ matrix.name }}.dmg"
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist\STEPSimplifier -DestinationPath dist\STEPSimplifier-${{ matrix.name }}.zip
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: STEPSimplifier-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.dmg
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/*.dmg

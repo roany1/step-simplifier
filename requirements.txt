@@ -1,0 +1,5 @@
+# Open CASCADE Technology 8.0 Python bindings (wheels for Windows x64,
+# macOS x86_64 / arm64, Linux x86_64 / aarch64; Python 3.11 - 3.13)
+cadquery-ocp==8.0.1.1.0
+PySide6>=6.6
+numpy>=1.24
