@@ -41,6 +41,8 @@ jobs:
             name: macos-x86_64
           - os: macos-15              # Apple Silicon arm64
             name: macos-arm64
+          - os: ubuntu-22.04          # Linux x86_64 (glibc 2.35+)
+            name: linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +66,11 @@ jobs:
           "dist/STEP Simplifier.app/Contents/MacOS/STEPSimplifier" --selftest
           codesign --force --deep --sign - "dist/STEP Simplifier.app"
           hdiutil create -volname "STEP Simplifier" -srcfolder "dist/STEP Simplifier.app" -ov -format UDZO "dist/STEPSimplifier-${{ matrix.name }}.dmg"
+      - name: Self-test and archive (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dist/STEPSimplifier/STEPSimplifier --selftest
+          tar -C dist -czf dist/STEPSimplifier-${{ matrix.name }}.tar.gz STEPSimplifier
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         run: Compress-Archive -Path dist\STEPSimplifier -DestinationPath dist\STEPSimplifier-${{ matrix.name }}.zip
@@ -74,6 +81,7 @@ jobs:
           path: |
             dist/*.zip
             dist/*.dmg
+            dist/*.tar.gz
       - name: Attach to GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -81,3 +89,4 @@ jobs:
           files: |
             dist/*.zip
             dist/*.dmg
+            dist/*.tar.gz

@@ -100,6 +100,7 @@ translations and a GUI workflow in English and Italian.
 | Windows 11 x64 | `packaging\build_windows.bat` → `dist\STEPSimplifier\STEPSimplifier.exe` and a zip; optional installer with Inno Setup (`packaging\installer.iss`) |
 | macOS Apple Silicon | `bash packaging/build_macos.sh` on an M-series Mac → `dist/STEPSimplifier-macos-arm64.dmg` |
 | macOS Intel | `bash packaging/build_macos.sh` on an Intel Mac → `dist/STEPSimplifier-macos-x86_64.dmg` |
+| Linux x86_64 | `pyinstaller packaging/stepsimplifier.spec --noconfirm` → `dist/STEPSimplifier/STEPSimplifier` |
 | All three automatically | push a tag `v1.0.0` to GitHub: `.github/workflows/build.yml` runs the tests, builds Windows (`windows-latest`), macOS Intel (`macos-15-intel`) and macOS Apple Silicon (`macos-15`), runs `--selftest` on each bundle and attaches zip / dmg files to the GitHub release |
 
 The bundle is large (about 1 GB unpacked, mostly Open CASCADE and the VTK

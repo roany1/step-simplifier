@@ -100,6 +100,7 @@ report, preset, traduzioni e un flusso completo dell'interfaccia in inglese e it
 | Windows 11 x64 | `packaging\build_windows.bat` → `dist\STEPSimplifier\STEPSimplifier.exe` e uno zip; installer opzionale con Inno Setup (`packaging\installer.iss`) |
 | macOS Apple Silicon | `bash packaging/build_macos.sh` su un Mac serie M → `dist/STEPSimplifier-macos-arm64.dmg` |
 | macOS Intel | `bash packaging/build_macos.sh` su un Mac Intel → `dist/STEPSimplifier-macos-x86_64.dmg` |
+| Linux x86_64 | `pyinstaller packaging/stepsimplifier.spec --noconfirm` → `dist/STEPSimplifier/STEPSimplifier` |
 | Tutti e tre in automatico | pubblica un tag `v1.0.0` su GitHub: `.github/workflows/build.yml` esegue i test, compila Windows (`windows-latest`), macOS Intel (`macos-15-intel`) e macOS Apple Silicon (`macos-15`), esegue `--selftest` su ogni pacchetto e allega zip / dmg alla release |
 
 Il pacchetto è grande (circa 1 GB decompresso, soprattutto Open CASCADE e le
