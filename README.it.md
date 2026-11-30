@@ -13,6 +13,8 @@ blocchi equivalenti → estrai il dominio fluido → esporta un nuovo STEP. Il f
 originale non viene mai modificato: ogni modifica avviene su una copia in memoria,
 è annullabile e viene validata prima di essere accettata.
 
+📘 **[Manuale di utilizzo](docs/MANUALE.md)**
+
 ![Screenshot](docs/screenshot_it.png)
 
 ## Funzionalità

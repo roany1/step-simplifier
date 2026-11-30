@@ -13,6 +13,8 @@ with equivalent blocks → extract the fluid domain → export a new STEP. The
 original file is never modified: every change is made on an in-memory copy,
 is undoable, and is validated before it is accepted.
 
+📘 **[User manual (Italian)](docs/MANUALE.md)**
+
 ![Screenshot](docs/screenshot_en.png)
 
 ## Features
