@@ -186,8 +186,10 @@ def _walk_xcaf(stool, ctool, label: TDF_Label, parent: Node, proto_names: dict,
     proto = label_entry(label)
     trsf = loc.Transformation() if loc is not None else None
 
+    part_number = ref_name or name
     if occ.static(XCAFDoc_ShapeTool, "IsAssembly")(label):
         node = Node(name, kind="assembly", prototype=proto)
+        node.metadata["part_number"] = part_number
         if trsf is not None:
             node.trsf = trsf
         node.metadata["xcaf_entry"] = proto
@@ -214,6 +216,7 @@ def _walk_xcaf(stool, ctool, label: TDF_Label, parent: Node, proto_names: dict,
     bodies = occ.solids(shape)
     if split_bodies and len(bodies) > 1:
         node = Node(name, kind="assembly", prototype=proto)
+        node.metadata["part_number"] = part_number
         if trsf is not None:
             node.trsf = trsf
         parent.add(node)
@@ -225,6 +228,7 @@ def _walk_xcaf(stool, ctool, label: TDF_Label, parent: Node, proto_names: dict,
             node.add(child)
         return node
     node = Node(name, kind="part", shape=shape, color=color, prototype=proto)
+    node.metadata["part_number"] = part_number
     if trsf is not None:
         node.trsf = trsf
     node.metadata["xcaf_entry"] = proto
@@ -248,7 +252,31 @@ def _doc_to_model(doc, path: str, split_bodies: bool) -> Model:
         root.trsf = only.trsf
         for c in only.children:
             root.add(c)
+    dedupe_names(root)
     return Model(root, source_path=path, units="mm")
+
+
+def dedupe_names(root: Node) -> int:
+    """Give unique names to siblings that share a name (CAD style 'Name:1', 'Name:2').
+
+    The original name stays available as the part number in the metadata.
+    Returns the number of renamed nodes.
+    """
+    renamed = 0
+    for n in root.walk():
+        counts: dict[str, int] = {}
+        for c in n.children:
+            counts[c.name] = counts.get(c.name, 0) + 1
+        seen: dict[str, int] = {}
+        for c in n.children:
+            if counts[c.name] > 1:
+                k = seen.get(c.name, 0) + 1
+                seen[c.name] = k
+                c.metadata.setdefault("part_number", c.name)
+                c.metadata["original_name"] = c.name
+                c.name = f"{c.name}:{k}"
+                renamed += 1
+    return renamed
 
 
 def import_step(path: str, split_bodies: bool = True, progress: Progress = None) -> Model:

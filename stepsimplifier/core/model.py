@@ -150,6 +150,7 @@ class Model:
         self.source_path = source_path
         self.units = units
         self.metadata = metadata or {}
+        self._index: dict = {}
 
     def clone(self) -> "Model":
         return Model(self.root.clone(), self.source_path, self.units, dict(self.metadata))
@@ -162,10 +163,19 @@ class Model:
         return list(self.root.parts())
 
     def find(self, uid: str) -> Optional[Node]:
-        for n in self.root.walk():
-            if n.uid == uid:
-                return n
-        return None
+        """Node by uid (cached index, rebuilt when the tree changed)."""
+        n = self._index.get(uid)
+        if n is not None and self._attached(n):
+            return n
+        self._index = {x.uid: x for x in self.root.walk()}
+        return self._index.get(uid)
+
+    def _attached(self, n: Node) -> bool:
+        while n.parent is not None:
+            if n not in n.parent.children:
+                return False
+            n = n.parent
+        return n is self.root
 
     def index(self) -> dict[str, Node]:
         return {n.uid: n for n in self.root.walk()}
@@ -194,6 +204,18 @@ class Model:
         shapes = [p.world_shape() for p in self.parts()
                   if include_hidden or not p.is_effectively_hidden()]
         return occ.make_compound(shapes)
+
+    def assembly_volume(self, node: Node) -> float:
+        return sum(p.props().get("volume", 0.0) for p in node.parts())
+
+    def same_part_number(self, uid: str) -> list[Node]:
+        ref = self.find(uid)
+        if ref is None:
+            return []
+        pn = ref.metadata.get("part_number") or ref.name
+        return [p for p in self.root.walk() if p.kind == ref.kind and
+                ((ref.prototype and p.prototype == ref.prototype) or
+                 (p.metadata.get("part_number") or p.name) == pn)]
 
     def counts(self) -> dict:
         parts = self.parts()

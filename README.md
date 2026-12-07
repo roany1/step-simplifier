@@ -23,12 +23,13 @@ Status legend: ✅ implemented and covered by tests · ⚠️ implemented with a
 
 | Area | What it does | Status |
 |---|---|---|
-| Import | STEP AP203 / AP214 / AP242, .stp, BREP, IGES; assemblies, sub-assemblies, instances, names, colours, placements, header metadata (schema, originating system, file units); multi-body parts split into bodies | ✅ |
+| Import | STEP AP203 / AP214 / AP242, .stp, BREP, IGES; assemblies, sub-assemblies, instances, names, part numbers, colours, placements, header metadata (schema, originating system, file units); duplicate names made unique; multi-body parts split into bodies | ✅ |
+| Assembly tree | expand / collapse branch or whole tree, search, recursive selection, sub-assembly volumes, part number and quantity, select same part number | ✅ |
 | 3D viewer | rotate / pan / zoom, iso / top / bottom / front / back / left / right views, wireframe / shaded / shaded with edges, transparency, section plane with capping, axes, exploded view, single and multi selection of components, bodies, faces, edges, vertices; isolate / hide / show; colours for selected, candidate, modified, protected | ✅ |
 | Measure | distance, diameter, radius, angle, length, area, volume | ✅ |
 | Remove Fasteners | 13 independent categories + geometric threads; recognition by name, part number, ISO / DIN / UNI / EN / ASME standards, metric and imperial designations, size, volume, L/D ratio, cylindrical surfaces, symmetry, hex flats, bores; user keywords; candidate list with confidence, evidence and position before anything is removed | ✅ |
 | Manual removal | selected, identical, same group, by name (contains / wildcard / regex), by volume, size, area, inside a region, hidden, keep only selected; **Protect Component** | ✅ |
-| Automatic Hole Healing | holes of removed screws / bolts, through, blind, threaded, countersunk, counterbored, cylindrical, conical, irregular openings, only checked holes, diameter range, keep vents, keep functional passages, protect holes; diameter / depth / tolerance / association distance parameters | ✅ |
+| Automatic Hole Healing | holes of removed screws / bolts, through, blind, threaded, countersunk, counterbored, cylindrical, conical; **constant-profile openings: rectangular, square, elliptical, slot, Single-D, Double-D, D-SUB, anti-rotation, mixed arc-segment, irregular**; all openings of a selected face or only the picked ones; only checked holes, diameter range, max wall thickness, max opening size, keep vents, keep functional passages, protect holes; wall thickness preserved | ✅ |
 | Geometry Simplification | fillets, chamfers, grooves, engravings, text and logos, threads, small bosses, small cavities, selected ribs, small edges, small faces, cosmetic details, coplanar-face unification, cylindrical-face unification, duplicates, surface repair, small gaps — each with thresholds and 3D preview | ✅ / ⚠️ |
 | Size filters | volume, surface, characteristic length, diameter, thickness, % of total volume, combined with AND / OR | ✅ |
 | Primitive replacement | box, cylinder, sphere, bounding box, oriented bounding box, volume-equivalent, surface-equivalent, custom box; preserve volume, surface, centre, position, envelope, mass (with user density) | ✅ |
@@ -89,7 +90,7 @@ pip install pytest
 QT_QPA_PLATFORM=offscreen pytest -q        # Windows PowerShell: $env:QT_QPA_PLATFORM="offscreen"; pytest -q
 ```
 
-36 tests cover import / export for all formats and STEP schemas, fastener
+41 tests cover import / export for all formats and STEP schemas, fastener
 recognition, hole detection and healing (with the exact volume check), feature
 removal, size filters, primitives, interferences / contacts, fluid domains,
 Undo / Redo / automatic rollback, protection, projects, reports, presets,

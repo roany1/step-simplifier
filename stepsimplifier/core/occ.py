@@ -244,10 +244,12 @@ def bbox(shape, optimal: bool = False) -> tuple[float, float, float, float, floa
     if shape is None or shape.IsNull():
         return None
     b = Bnd_Box()
+    # Never use the display triangulation: results must not depend on whether
+    # the part has been shown in the 3D view.
     if optimal:
         static(BRepBndLib, "AddOptimal")(shape, b, False, False)
     else:
-        static(BRepBndLib, "Add")(shape, b, True)
+        static(BRepBndLib, "Add")(shape, b, False)
     if b.IsVoid():
         return None
     lo, hi = b.CornerMin(), b.CornerMax()  # Get() is not bound in OCP 8
@@ -263,7 +265,7 @@ def bbox_dims(bb) -> tuple[float, float, float]:
 def obb(shape):
     """Oriented bounding box -> (center, [axis dirs], [half sizes])."""
     o = Bnd_OBB()
-    static(BRepBndLib, "AddOBB")(shape, o, True, True, False)
+    static(BRepBndLib, "AddOBB")(shape, o, False, True, False)
     c = o.Center()
     axes = [o.XDirection(), o.YDirection(), o.ZDirection()]
     hs = [o.XHSize(), o.YHSize(), o.ZHSize()]

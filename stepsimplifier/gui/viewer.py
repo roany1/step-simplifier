@@ -21,7 +21,7 @@ from OCP.Graphic3d import Graphic3d_ClipPlane, Graphic3d_NOM_SATIN
 from OCP.OpenGl import OpenGl_GraphicDriver
 from OCP.Prs3d import Prs3d_LineAspect, Prs3d_TypeOfHighlight_Selected, Prs3d_TypeOfHighlight_Dynamic
 from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB, Quantity_NOC_WHITE
-from OCP.TopAbs import TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX, TopAbs_SOLID, TopAbs_WIRE
 from OCP.TopLoc import TopLoc_Location
 from OCP.V3d import (V3d_Viewer, V3d_ZBUFFER, V3d_XposYnegZpos, V3d_Zpos, V3d_Zneg, V3d_Yneg,
                      V3d_Ypos, V3d_Xpos, V3d_Xneg)
@@ -29,8 +29,8 @@ from OCP.gp import gp_Pln, gp_Pnt, gp_Dir, gp_Trsf, gp_Vec
 
 from ..core import occ
 
-SEL_MODES = {"component": 0, "body": TopAbs_SOLID, "face": TopAbs_FACE, "edge": TopAbs_EDGE,
-             "vertex": TopAbs_VERTEX}
+SEL_MODES = {"component": 0, "body": TopAbs_SOLID, "face": TopAbs_FACE, "wire": TopAbs_WIRE,
+             "edge": TopAbs_EDGE, "vertex": TopAbs_VERTEX}
 
 C_CANDIDATE = (1.0, 0.55, 0.0)
 C_MODIFIED = (0.2, 0.55, 1.0)

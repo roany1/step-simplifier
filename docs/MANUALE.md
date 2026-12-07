@@ -1,6 +1,6 @@
 # STEP Simplifier — Manuale di utilizzo
 
-Autore: Roany Romano · versione 1.0.0 · 30 novembre 2026
+Autore: Roany Romano · versione 1.1.0 · 7 dicembre 2026
 
 ## 1. Introduzione e installazione
 
@@ -27,7 +27,7 @@ La finestra ha la vista 3D al centro e cinque pannelli agganciabili, che si poss
 | --- | --- |
 | Menu | File, Modifica, Visualizza, Strumenti, Preset, Aiuto |
 | Toolbar | Apri, Salva, Esporta, Annulla/Ripristina; viste e modalità di visualizzazione, trasparenza, piano di sezione (asse + posizione), vista esplosa; scorciatoie alle schede e a Proteggi, Rimuovi, Misura, Valida, Ripara, Confronta |
-| Assieme (a sinistra) | Albero di assiemi e parti; la spunta mostra/nasconde; colori: blu = modificato, viola = sostituito, verde = protetto; clic destro per isolare, nascondere, proteggere, rimuovere, rinominare, esportare |
+| Assieme (a sinistra) | Albero di assiemi e parti; la spunta mostra/nasconde; colori: blu = modificato, viola = sostituito, verde = protetto; colonne Volume (anche dei sottoassiemi), Part Number e Q.tà; casella di ricerca per nome o part number; pulsanti ⊞ / ⊟ per espandere o comprimere tutto; selezionare un assieme seleziona tutti i figli; clic destro per isolare, nascondere, proteggere, rimuovere, rinominare, esportare, selezionare lo stesso Part Number, espandere o comprimere il ramo |
 | Proprietà | Con nulla selezionato: dati del file (schema STEP, sistema di origine, unità, totali). Con una parte: volume, superficie, ingombri, facce, spigoli, solidi, posizione, colore, metadati |
 | Semplificazione (a destra) | Scelta del preset e le sette schede verticali delle operazioni |
 | Console / Cronologia (in basso) | Messaggi, avvisi e rollback; elenco delle operazioni annullabili |
@@ -37,7 +37,7 @@ La finestra ha la vista 3D al centro e cinque pannelli agganciabili, che si poss
 
 **Mouse:** sinistro trascina = ruota; centrale o Shift+sinistro = sposta; rotella o destro trascina = zoom; clic = seleziona; Ctrl+clic o Shift+clic = aggiunge/toglie dalla selezione.
 
-**Modalità di selezione** (Visualizza › Selezione): Componenti, Corpi, Facce, Spigoli, Vertici. Le facce servono per le misure e per rimuovere nervature; i componenti per tutte le altre operazioni. Selezione nell'albero e nella vista restano sincronizzate.
+**Modalità di selezione** (Visualizza › Selezione): Componenti, Corpi, Facce, Contorni, Spigoli, Vertici. Facce, contorni e spigoli servono per le misure, per rimuovere nervature e per scegliere le aperture da chiudere; i componenti per tutte le altre operazioni. Selezione nell'albero e nella vista restano sincronizzate.
 
 ## 3. Flusso di lavoro consigliato (analisi termica)
 
@@ -84,6 +84,24 @@ Pulsanti per: componente selezionato (anche il tasto Canc), tutti i componenti i
 | Mantieni ventilazioni | Esclude file di almeno 6 fori uguali in pareti sottili (≤ 5 mm) |
 | Mantieni passaggi funzionali | Esclude i fori più grandi di «Passaggio funzionale da Ø» |
 | Proteggi i fori selezionati | I fori spuntati non verranno mai chiusi in questa sessione |
+
+**Aperture a profilo costante** (connettori e finestrature, versione 1.1). La forma viene riconosciuta dal contorno, anche se il CAD lo ha spezzato in più archi o segmenti:
+
+| Forma | Come viene riconosciuta |
+| --- | --- |
+| Rettangolare / quadrata | 4 lati perpendicolari, anche con angoli raccordati |
+| Ellittica | Ellisse, anche convertita in B-spline dalle booleane |
+| Asolata | 2 lati paralleli + 2 semicerchi |
+| Single-D | Cerchio con un lato piatto |
+| Double-D | Cerchio con due lati piatti paralleli |
+| D-SUB | Trapezio, anche con angoli raccordati |
+| Antirotazione | Cerchio con chiavetta o tacca |
+| Mista arco-segmento | Altre combinazioni di archi e segmenti |
+| Irregolare | Qualsiasi altro contorno chiuso |
+
+Le aperture possono essere passanti o cieche (tasche con fondo piano). Due limiti in più valgono solo per queste aperture: **Spessore massimo parete** (predefinito 10 mm) e **Dimensione massima apertura** (predefinita 50 mm). La chiusura aggiunge esattamente area del profilo × spessore: se il volume aggiunto è diverso o l'ingombro della parte cambia, la modifica viene annullata.
+
+**Dalla vista 3D:** con la modalità di selezione *Facce* scegli la faccia di un pannello e premi **Tutte le aperture della faccia selezionata**: vengono elencate tutte le sue aperture che rispettano i filtri (le ventilazioni restano escluse se l'opzione è attiva). Con **Solo le aperture selezionate in 3D** scegli una parete, un contorno (modalità *Contorni*) o uno spigolo di ciascuna apertura da chiudere.
 
 **Metodi:** *Automatico* prova prima la rimozione delle facce con estensione delle superfici adiacenti, poi il riempimento volumetrico; puoi forzare uno dei due. Ogni foro chiuso aggiunge solo il suo volume: spessori e ingombri non cambiano. Se la ricostruzione non riesce il foro resta aperto e la console lo segnala. **Distanza max elemento-foro** (predefinita 1 mm) regola quanto l'asse della minuteria può scostarsi dall'asse del foro.
 

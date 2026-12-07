@@ -18,6 +18,7 @@ BASE: dict = {
                   "use_geometry": True, "keywords": [], "max_size": 80.0,
                   "max_volume_fraction": 0.02, "min_confidence": 0.6, "heal_holes": True},
     "holes": {"enabled": False, "types": [t for t in HOLE_TYPES if t != "irregular"],
+              "max_wall": 10.0, "max_size": 50.0,
               "min_diameter": 0.0, "max_diameter": 30.0, "min_depth": 0.0, "max_depth": 1000.0,
               "tolerance": 0.001, "assoc_distance": 1.0, "keep_vents": True,
               "keep_functional": True, "functional_min_diameter": 20.0, "method": "auto",

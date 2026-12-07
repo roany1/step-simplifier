@@ -8,7 +8,7 @@ from typing import Optional
 from PySide6.QtCore import Qt, QSettings, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPalette
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QHBoxLayout,
-                               QInputDialog, QLabel, QListWidget, QMainWindow, QMenu, QMessageBox,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QSlider, QStyleFactory,
                                QTabWidget, QTableWidget, QTableWidgetItem, QToolBar, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget, QHeaderView, QAbstractItemView)
@@ -107,7 +107,8 @@ class MainWindow(QMainWindow):
 
     def _build_docks(self):
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels([tr("col_name"), tr("col_type"), tr("col_status"), tr("col_volume")])
+        self.tree.setHeaderLabels([tr("col_name"), tr("col_type"), tr("col_status"), tr("col_volume"),
+                                   tr("col_pn"), tr("col_qty")])
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.Interactive)
         self.tree.setColumnWidth(0, 260)
@@ -115,7 +116,24 @@ class MainWindow(QMainWindow):
         self.tree.itemChanged.connect(self._tree_check)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._tree_menu)
-        self.d_tree = self._dock("dock_tree", self.tree, Qt.LeftDockWidgetArea, "dock_tree")
+        tw = QWidget()
+        tv = QVBoxLayout(tw)
+        tv.setContentsMargins(0, 0, 0, 0)
+        th = QHBoxLayout()
+        self.tree_filter = QLineEdit()
+        self.tree_filter.setPlaceholderText(tr("tree_search"))
+        self.tree_filter.textChanged.connect(self._filter_tree)
+        th.addWidget(self.tree_filter, 1)
+        for key, fn in (("expand_all", lambda: self.tree.expandAll()),
+                        ("collapse_all", lambda: self.tree.collapseAll())):
+            b = QPushButton("⊞" if key == "expand_all" else "⊟")
+            b.setToolTip(tr(key))
+            b.setFixedWidth(30)
+            b.clicked.connect(fn)
+            th.addWidget(b)
+        tv.addLayout(th)
+        tv.addWidget(self.tree, 1)
+        self.d_tree = self._dock("dock_tree", tw, Qt.LeftDockWidgetArea, "dock_tree")
 
         self.props = QTableWidget(0, 2)
         self.props.setHorizontalHeaderLabels([tr("property"), tr("value")])
@@ -282,9 +300,9 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         sm = m.addMenu(tr("selection_mode"))
         g = QActionGroup(self)
-        for k in ("component", "body", "face", "edge", "vertex"):
+        for k in ("component", "body", "face", "wire", "edge", "vertex"):
             key = {"component": "sel_component", "body": "sel_body", "face": "sel_face",
-                   "edge": "sel_edge", "vertex": "sel_vertex"}[k]
+                   "wire": "sel_wire", "edge": "sel_edge", "vertex": "sel_vertex"}[k]
             a = QAction(tr(key), self, checkable=True)
             a.setChecked(k == "component")
             a.triggered.connect(lambda _=False, k_=k: self.viewer.set_selection_mode(k_))
@@ -486,10 +504,21 @@ class MainWindow(QMainWindow):
         self.tree.clear()
         self._items: dict[str, QTreeWidgetItem] = {}
         if self.session is not None:
+            model = self.session.model
+            qty: dict = {}
+            for n in model.nodes():
+                key = n.prototype or n.metadata.get("part_number") or n.name
+                qty[key] = qty.get(key, 0) + 1
+
             def add(node, parent_item):
+                vol = node.props().get("volume", 0.0) if node.is_part else model.assembly_volume(node)
+                key = node.prototype or node.metadata.get("part_number") or node.name
                 it = QTreeWidgetItem([node.name, tr("assembly") if node.kind == "assembly" else tr("part"),
                                       tr("st_protected") if node.protected else tr(f"st_{node.status}"),
-                                      f"{node.props().get('volume', 0.0):,.1f}" if node.is_part else ""])
+                                      f"{vol:,.1f}", str(node.metadata.get("part_number", "")),
+                                      str(qty.get(key, 1)) if node.parent is not None else ""])
+                it.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
+                it.setTextAlignment(5, Qt.AlignRight | Qt.AlignVCenter)
                 it.setData(0, Qt.UserRole, node.uid)
                 it.setIcon(0, icon("asm" if node.kind == "assembly" else "part", self.dark))
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
@@ -532,6 +561,17 @@ class MainWindow(QMainWindow):
     def _tree_selection(self):
         if self._sync or self.session is None:
             return
+        # recursive selection: selecting an assembly selects every child item
+        self._sync = True
+        self.tree.blockSignals(True)
+        for it in list(self.tree.selectedItems()):
+            stack = [it.child(i) for i in range(it.childCount())]
+            while stack:
+                c = stack.pop()
+                c.setSelected(True)
+                stack += [c.child(i) for i in range(c.childCount())]
+        self.tree.blockSignals(False)
+        self._sync = False
         uids = [it.data(0, Qt.UserRole) for it in self.tree.selectedItems()]
         self._selection = uids
         parts = self.selected_part_uids()
@@ -571,10 +611,54 @@ class MainWindow(QMainWindow):
         a = QAction(tr("rm_identical"), self)
         a.triggered.connect(self.panels["manual"].rm_identical)
         m.addAction(a)
+        a = QAction(tr("select_same_pn"), self)
+        a.triggered.connect(self.select_same_pn)
+        m.addAction(a)
+        m.addSeparator()
+        item = self.tree.itemAt(pos)
+        for key, fn in (("expand_branch", lambda: self._expand(item, True)),
+                        ("collapse_branch", lambda: self._expand(item, False)),
+                        ("expand_all", self.tree.expandAll), ("collapse_all", self.tree.collapseAll)):
+            a = QAction(tr(key), self)
+            a.triggered.connect(fn)
+            m.addAction(a)
         a = QAction(tr("unprotect"), self)
         a.triggered.connect(lambda: self.panels["manual"].protect(False))
         m.addAction(a)
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _expand(self, item, on: bool):
+        if item is None:
+            return
+        stack = [item]
+        while stack:
+            it = stack.pop()
+            it.setExpanded(on)
+            stack += [it.child(i) for i in range(it.childCount())]
+
+    def _filter_tree(self, text: str):
+        text = text.strip().lower()
+
+        def visit(it) -> bool:
+            match = not text or text in it.text(0).lower() or text in it.text(4).lower()
+            child_match = False
+            for i in range(it.childCount()):
+                child_match = visit(it.child(i)) or child_match
+            it.setHidden(not (match or child_match))
+            if text and child_match:
+                it.setExpanded(True)
+            return match or child_match
+        for i in range(self.tree.topLevelItemCount()):
+            visit(self.tree.topLevelItem(i))
+
+    def select_same_pn(self):
+        if self.session is None or not self._selection:
+            return
+        out = []
+        for u in self._selection:
+            out += [n.uid for n in self.session.model.same_part_number(u)]
+        self.select_uids(list(dict.fromkeys(out)))
+        self.log(f"{tr('select_same_pn')}: {len(set(out))}")
 
     def selected_part_uids(self, include_assemblies=False) -> list[str]:
         if self.session is None:

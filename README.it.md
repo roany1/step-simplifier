@@ -23,12 +23,13 @@ Legenda: ✅ implementato e coperto da test · ⚠️ implementato con un limite
 
 | Area | Cosa fa | Stato |
 |---|---|---|
-| Importazione | STEP AP203 / AP214 / AP242, .stp, BREP, IGES; assiemi, sottoassiemi, istanze, nomi, colori, posizionamenti, metadati dell'header (schema, sistema di origine, unità del file); parti multi-corpo separate in corpi | ✅ |
+| Importazione | STEP AP203 / AP214 / AP242, .stp, BREP, IGES; assiemi, sottoassiemi, istanze, nomi, part number, colori, posizionamenti, metadati dell'header (schema, sistema di origine, unità del file); nomi duplicati resi univoci; parti multi-corpo separate in corpi | ✅ |
+| Albero dell'assieme | espandi / comprimi ramo o tutto l'albero, ricerca, selezione ricorsiva, volume dei sottoassiemi, part number e quantità, seleziona stesso part number | ✅ |
 | Visualizzatore 3D | rotazione / panoramica / zoom, viste iso / superiore / inferiore / frontale / posteriore / laterali, wireframe / ombreggiato / ombreggiato con spigoli, trasparenza, piano di sezione con tappo, assi, vista esplosa, selezione singola e multipla di componenti, corpi, facce, spigoli, vertici; isola / nascondi / mostra; colori per selezionati, candidati, modificati, protetti | ✅ |
 | Misure | distanza, diametro, raggio, angolo, lunghezza, superficie, volume | ✅ |
 | Remove Fasteners | 13 categorie indipendenti + filettature geometriche; riconoscimento da nome, codice, norme ISO / DIN / UNI / EN / ASME, designazioni metriche e in pollici, dimensioni, volume, rapporto L/D, superfici cilindriche, simmetria, facce esagonali, fori; parole chiave dell'utente; elenco dei candidati con confidenza, evidenze e posizione prima di qualsiasi rimozione | ✅ |
 | Rimozione manuale | selezionato, identici, stesso gruppo, per nome (contiene / jolly / regex), per volume, dimensione, superficie, dentro una regione, nascosti, conserva solo i selezionati; **Protect Component** | ✅ |
-| Automatic Hole Healing | fori delle viti / bulloni rimossi, passanti, ciechi, filettati, svasati, lamati, cilindrici, conici, aperture irregolari, solo i fori spuntati, intervallo di diametro, mantieni le ventilazioni, mantieni i passaggi funzionali, proteggi fori; parametri di diametro / profondità / tolleranza / distanza di associazione | ✅ |
+| Automatic Hole Healing | fori delle viti / bulloni rimossi, passanti, ciechi, filettati, svasati, lamati, cilindrici, conici; **aperture a profilo costante: rettangolari, quadrate, ellittiche, asolate, Single-D, Double-D, D-SUB, antirotazione, miste arco-segmento, irregolari**; tutte le aperture di una faccia selezionata o solo quelle scelte in 3D; solo i fori spuntati, intervallo di diametro, spessore massimo parete, dimensione massima apertura, mantieni ventilazioni e passaggi funzionali, proteggi fori; spessore della parete conservato | ✅ |
 | Geometry Simplification | raccordi, smussi, scanalature, incisioni, scritte e loghi, filettature, piccoli rilievi, piccole cavità, nervature selezionate, piccoli spigoli, piccole facce, dettagli cosmetici, unificazione facce complanari, unificazione superfici cilindriche, duplicati, riparazione superfici, piccoli gap — ognuno con soglie e anteprima 3D | ✅ / ⚠️ |
 | Filtri dimensionali | volume, superficie, lunghezza caratteristica, diametro, spessore, % del volume totale, combinati con AND / OR | ✅ |
 | Sostituzione con primitive | parallelepipedo, cilindro, sfera, bounding box, oriented bounding box, equivalente per volume, equivalente per superficie, box personalizzato; preserva volume, superficie, centro, posizione, ingombro, massa (con densità inserita) | ✅ |
@@ -89,7 +90,7 @@ pip install pytest
 QT_QPA_PLATFORM=offscreen pytest -q        # PowerShell: $env:QT_QPA_PLATFORM="offscreen"; pytest -q
 ```
 
-36 test coprono import / export di tutti i formati e schemi STEP, riconoscimento
+41 test coprono import / export di tutti i formati e schemi STEP, riconoscimento
 minuterie, riconoscimento e chiusura fori (con verifica esatta del volume),
 rimozione feature, filtri dimensionali, primitive, interferenze / contatti,
 domini fluidi, Annulla / Ripristina / rollback automatico, protezione, progetti,

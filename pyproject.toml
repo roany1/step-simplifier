@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "step-simplifier"
-version = "1.0.0"
+version = "1.1.0"
 description = "STEP CAD Simplifier & Defeaturing Tool: prepares STEP assemblies for thermal, CFD, FEM and EMC simulation"
 readme = "README.md"
 license = { text = "MIT" }

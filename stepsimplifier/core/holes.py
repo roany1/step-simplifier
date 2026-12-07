@@ -33,7 +33,11 @@ from . import occ
 from .model import Model, Node
 
 HOLE_TYPES = ["through", "blind", "threaded", "countersunk", "counterbored", "cylindrical",
-              "conical", "irregular"]
+              "conical", "rectangular", "square", "elliptical", "slot", "single_d", "double_d",
+              "dsub", "anti_rotation", "mixed", "irregular"]
+# Shapes of constant-profile (prismatic) openings, classified from their contour.
+PROFILE_KINDS = ["rectangular", "square", "elliptical", "slot", "single_d", "double_d", "dsub",
+                 "anti_rotation", "mixed", "irregular"]
 
 
 @dataclass
@@ -55,12 +59,16 @@ class Hole:
     protected: bool = False
     associated_with: str = ""       # uid of the fastener that occupied it
     selected: bool = True
-    profile: object = field(default=None, repr=False)   # inner wire of irregular openings
+    profile: object = field(default=None, repr=False)   # contour wire of prismatic openings
+    profile_kind: str = ""          # rectangular, slot, single_d, dsub ... (prismatic openings)
+    area: float = 0.0               # opening (profile) area, prismatic openings
+    size: float = 0.0               # largest dimension of the opening
+    host_face: int = -1             # planar face that carries the contour
 
     @property
     def kind(self) -> str:
-        order = ["irregular", "countersunk", "counterbored", "threaded", "through", "blind",
-                 "conical", "cylindrical"]
+        order = PROFILE_KINDS + ["countersunk", "counterbored", "threaded", "through", "blind",
+                                 "conical", "cylindrical"]
         return ", ".join(t for t in order if t in self.tags)
 
     def as_dict(self) -> dict:
@@ -80,6 +88,8 @@ class HoleFilter:
     keep_vents: bool = True
     keep_functional: bool = False
     functional_min_diameter: float = 20.0   # holes larger than this are 'functional passages'
+    max_wall: float = 1e9                   # max wall thickness (depth) of openings to close
+    max_size: float = 1e9                   # max opening dimension
     protected_ids: set = field(default_factory=set)
     only_ids: Optional[set] = None          # 'close only selected holes'
 
@@ -96,10 +106,17 @@ class HoleFilter:
             return False
         if not (self.min_depth - 1e-9 <= h.depth <= self.max_depth + 1e-9):
             return False
+        opening = bool(h.profile_kind) or "irregular" in h.tags
+        if opening and h.depth > self.max_wall + 1e-9:          # wall openings only
+            return False
+        if opening and max(h.size, h.max_diameter) > self.max_size + 1e-9:
+            return False
         # A hole must match at least one enabled type for each tag family.
         fam_through = {"through", "blind"} & h.tags
         if fam_through and not (fam_through & self.types):
             return False
+        if h.profile_kind:
+            return h.profile_kind in self.types
         if "irregular" in h.tags:
             return "irregular" in self.types
         if "threaded" in h.tags and "threaded" not in self.types:
@@ -174,6 +191,10 @@ def detect_holes(shape, part_uid: str = "", tol: float = 1e-3, max_diameter: flo
                 inner[i] = False
     assigned: set[int] = set()
     holes: list[Hole] = []
+    # 1) constant-profile openings (D, double-D, D-SUB, slots, rectangles, ...)
+    if include_irregular:
+        holes += _prismatic_openings(fl, infos, adj, assigned, part_uid, tol)
+    # 2) revolved holes (cylindrical, conical, counter-bored, countersunk, blind, threaded)
     seeds = sorted((i for i, v in inner.items() if v and infos[i]["type"] == "cylinder"),
                    key=lambda i: infos[i]["radius"])
     for seed in seeds:
@@ -226,14 +247,327 @@ def detect_holes(shape, part_uid: str = "", tol: float = 1e-3, max_diameter: flo
                             _, r1, _, _ = _radial_extent(fl[j], loc, d)
                             if r1 > rmax:
                                 rmax = r1
-        # A planar annulus is only part of a hole if the outer hole wall exists;
-        # discard planar faces whose radius equals rmax but no coaxial wall touches it
+        # A real hole wall closes around its axis: concave blends (partial cylinders)
+        # are not holes.
+        r_seed = infos[seed]["radius"]
+        cover = 0.0
+        for i in group:
+            fi = infos[i]
+            if fi["type"] == "cylinder" and abs(fi["radius"] - r_seed) <= max(tol, 1e-4 * r_seed):
+                cover += abs(fi["u"][1] - fi["u"][0])
+        if cover < 1.6 * math.pi:
+            continue
         assigned |= group
         holes.append(_classify(f"{part_uid}:h{len(holes) + 1}", part_uid, sorted(group), fl,
                                infos, adj, loc, d))
+    # 3) any other opening bounded by an inner loop of a planar face
     if include_irregular:
         holes += _irregular_openings(shape, fl, infos, adj, assigned, part_uid, len(holes))
     return holes
+
+
+def _ruled_along(face, fi: dict, n) -> bool:
+    """True if the face is a wall swept along direction n (plane, cylinder, extrusion)."""
+    t = fi["type"]
+    if t == "plane":
+        return abs(occ.vdot(occ.vunit(fi["normal"]), n)) < 0.02
+    if t == "cylinder":
+        return occ.parallel(fi["axis_dir"], n, 1.0)
+    if t == "extrusion":
+        try:
+            from OCP.BRepAdaptor import BRepAdaptor_Surface
+            dd = BRepAdaptor_Surface(face, True).Direction()
+            return occ.parallel((dd.X(), dd.Y(), dd.Z()), n, 1.0)
+        except Exception:
+            return False
+    if t in ("bspline", "other"):
+        # accept free-form walls whose normals are all perpendicular to n
+        try:
+            for fu in (0.2, 0.5, 0.8):
+                for fv in (0.2, 0.5, 0.8):
+                    u = fi["u"][0] + fu * (fi["u"][1] - fi["u"][0])
+                    v = fi["v"][0] + fv * (fi["v"][1] - fi["v"][0])
+                    _, nn = occ.face_point_normal(face, u, v)
+                    if nn is None or abs(occ.vdot(nn, n)) > 0.02:
+                        return False
+            return True
+        except Exception:
+            return False
+    return False
+
+
+def classify_profile(wire, n=None) -> tuple[str, dict]:
+    """Classify a closed planar contour.
+
+    Returns (kind, data) where kind is one of ``circle`` or PROFILE_KINDS.
+    Arcs on the same circle and collinear segments are merged first, so a
+    contour split into several edges by the CAD system is classified correctly.
+    """
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line, GeomAbs_Circle, GeomAbs_Ellipse
+    lines, arcs, other = [], [], 0
+    ellipses = 0
+    for e in occ.edges(wire):
+        try:
+            c = BRepAdaptor_Curve(e)
+            t = c.GetType()
+        except Exception:
+            other += 1
+            continue
+        if t == GeomAbs_Line:
+            a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+            p, q = (a.X(), a.Y(), a.Z()), (b.X(), b.Y(), b.Z())
+            lines.append([p, q, occ.vunit(occ.vsub(q, p)), occ.vnorm(occ.vsub(q, p))])
+        elif t == GeomAbs_Circle:
+            ci = c.Circle()
+            cc = ci.Location()
+            arcs.append([(cc.X(), cc.Y(), cc.Z()), ci.Radius(), abs(c.LastParameter() - c.FirstParameter())])
+        elif t == GeomAbs_Ellipse:
+            ellipses += 1
+        else:
+            other += 1
+    # merge arcs of the same circle
+    merged: list = []
+    for a in arcs:
+        for m in merged:
+            if abs(m[1] - a[1]) <= 1e-4 * max(a[1], 1.0) and occ.vnorm(occ.vsub(m[0], a[0])) <= 1e-4 * max(a[1], 1.0):
+                m[2] += a[2]
+                break
+        else:
+            merged.append(list(a))
+    arcs = merged
+    # merge collinear segments
+    ml: list = []
+    for ln in lines:
+        for m in ml:
+            if occ.parallel(m[2], ln[2], 0.1) and occ.point_line_distance(ln[0], m[0], m[2]) < 1e-6:
+                m[3] += ln[3]
+                break
+        else:
+            ml.append(list(ln))
+    lines = ml
+    data = {"lines": len(lines), "arcs": len(arcs), "ellipses": ellipses, "other": other}
+    if other and not lines and not arcs:
+        fit = _conic_fit(wire)
+        if fit == "ellipse":
+            return "elliptical", data
+        if fit == "circle":
+            return "circle", data
+    if other:
+        return "irregular", data
+    if ellipses and not lines and not arcs:
+        return "elliptical", data
+    if ellipses:
+        return "mixed", data
+    full = [a for a in arcs if a[2] >= 2 * math.pi - 1e-3]
+    if len(arcs) == 1 and not lines and full:
+        data["radius"] = arcs[0][1]
+        return "circle", data
+
+    def parallel_pairs(ls):
+        return sum(1 for i in range(len(ls)) for j in range(i + 1, len(ls))
+                   if occ.parallel(ls[i][2], ls[j][2], 1.0))
+
+    def rect_like(ls):
+        if len(ls) != 4:
+            return False
+        perp = sum(1 for i in range(4) for j in range(i + 1, 4)
+                   if abs(occ.vdot(ls[i][2], ls[j][2])) < 0.02)
+        return perp == 4 and parallel_pairs(ls) == 2
+
+    def trapezoid(ls):
+        return len(ls) == 4 and parallel_pairs(ls) == 1
+    if lines:
+        size = max(l_[3] for l_ in lines)
+    else:
+        size = 1.0
+    small_arcs = bool(arcs) and bool(lines) and all(
+        a[2] <= 2 * math.pi / 3 + 1e-3 and a[1] <= 0.25 * size for a in arcs)
+    if not arcs and rect_like(lines) or (len(arcs) == 4 and small_arcs and rect_like(lines)):
+        ls = sorted(l_[3] for l_ in lines)
+        # side lengths including the rounded corners
+        r = arcs[0][1] if arcs else 0.0
+        a_, b_ = ls[0] + 2 * r, ls[-1] + 2 * r
+        data.update(width=a_, length=b_, corner_radius=r)
+        return ("square" if abs(a_ - b_) <= 1e-3 * max(a_, b_) else "rectangular"), data
+    if (not arcs and trapezoid(lines)) or (len(arcs) == 4 and small_arcs and trapezoid(lines)):
+        return "dsub", data
+    if len(lines) == 2 and len(arcs) == 2 and parallel_pairs(lines) == 1:
+        same_circle = abs(arcs[0][1] - arcs[1][1]) < 1e-4 * arcs[0][1] and \
+            occ.vnorm(occ.vsub(arcs[0][0], arcs[1][0])) < 1e-4 * max(arcs[0][1], 1.0)
+        if same_circle:
+            data["radius"] = arcs[0][1]
+            return "double_d", data
+        r = arcs[0][1]
+        gap = occ.point_line_distance(lines[1][0], lines[0][0], lines[0][2])
+        if abs(gap - 2 * r) <= 1e-3 * max(gap, 1.0) and all(abs(a[2] - math.pi) < 1e-2 for a in arcs):
+            data.update(width=2 * r)
+            return "slot", data
+        return "mixed", data
+    if len(lines) == 2 and len(arcs) == 1 and parallel_pairs(lines) == 1 and arcs[0][2] < 2 * math.pi:
+        # two flats cut from the same circle (arcs merged above)
+        r = arcs[0][1]
+        if all(occ.point_line_distance(arcs[0][0], l_[0], l_[2]) < r for l_ in lines):
+            data["radius"] = r
+            return "double_d", data
+    if len(lines) == 1 and len(arcs) == 1 and arcs[0][2] > math.pi:
+        data["radius"] = arcs[0][1]
+        return "single_d", data
+    if len(arcs) == 1 and len(lines) >= 2 and arcs[0][2] > 1.5 * math.pi:
+        data["radius"] = arcs[0][1]
+        return "anti_rotation", data
+    if arcs and lines:
+        return "mixed", data
+    if lines and not arcs:
+        return "irregular", data
+    return "mixed", data
+
+
+def _conic_fit(wire, n_per_edge: int = 40) -> str:
+    """Fit a conic to points of a closed contour: 'circle', 'ellipse' or ''."""
+    import numpy as np
+    pts = []
+    for e in occ.edges(wire):
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        c = BRepAdaptor_Curve(e)
+        a, b = c.FirstParameter(), c.LastParameter()
+        for k in range(n_per_edge):
+            q = c.Value(a + (b - a) * k / (n_per_edge - 1))
+            pts.append((q.X(), q.Y(), q.Z()))
+    P = np.array(pts)
+    if len(P) < 8:
+        return ""
+    c0 = P.mean(axis=0)
+    Q = P - c0
+    # plane basis from SVD
+    _, sv, vt = np.linalg.svd(Q, full_matrices=False)
+    if sv[2] > 1e-6 * max(sv[0], 1e-12):
+        return ""                       # not planar
+    x, y = Q @ vt[0], Q @ vt[1]
+    scale = max(np.abs(x).max(), np.abs(y).max(), 1e-12)
+    x, y = x / scale, y / scale
+    M = np.column_stack([x * x, x * y, y * y, x, y])
+    coef, *_ = np.linalg.lstsq(M, np.ones_like(x), rcond=None)
+    res = np.abs(M @ coef - 1.0).max()
+    A, B, C = coef[0], coef[1], coef[2]
+    if res > 1e-3 or B * B - 4 * A * C >= 0:
+        return ""
+    if abs(A - C) < 1e-3 * max(abs(A), abs(C)) and abs(B) < 1e-3 * max(abs(A), abs(C)):
+        return "circle"
+    return "ellipse"
+
+
+def _prismatic_openings(fl, infos, adj, assigned, part_uid, tol) -> list[Hole]:
+    """Through or blind openings with a constant profile along the wall thickness."""
+    from OCP.BRepTools import BRepTools
+    out: list[Hole] = []
+    for i, f in enumerate(fl):
+        if infos[i]["type"] != "plane" or i in assigned:
+            continue
+        n = occ.vunit(infos[i]["normal"])
+        try:
+            outer = occ.static(BRepTools, "OuterWire")(f)
+        except Exception:
+            continue
+        for w in occ.explore(f, occ.TopAbs_WIRE):
+            if w.IsSame(outer):
+                continue
+            kind, pdata = classify_profile(w)
+            if kind == "circle":
+                continue        # left to the revolved-hole recogniser (keeps csk / cbore)
+            wedges = occ.edges(w)
+            walls = set()
+            for j in adj[i]:
+                if j in assigned:
+                    continue
+                fe = occ.edges(fl[j])
+                if any(any(e.IsSame(e2) for e2 in fe) for e in wedges):
+                    walls.add(j)
+            if not walls:
+                continue
+            # grow along walls swept in the same direction (the full ring of the opening)
+            ring = set(walls)
+            frontier = list(walls)
+            ok = True
+            while frontier:
+                j = frontier.pop()
+                if not _ruled_along(fl[j], infos[j], n):
+                    ok = False
+                    break
+                for k in adj[j]:
+                    if k == i or k in ring or k in assigned:
+                        continue
+                    if _ruled_along(fl[k], infos[k], n) and any(
+                            occ.parallel(occ.vsub(*_edge_ends(e)), n, 1.0) for e in _shared_edges(fl[j], fl[k])):
+                        ring.add(k)
+                        frontier.append(k)
+            if not ok:
+                continue
+            # the opening must be concave (walls facing its centre), not a boss
+            wc = _centroid_of(w)
+            vote = 0
+            for j in ring:
+                p, nn = occ.face_sample_point(fl[j])
+                if nn is not None:
+                    radial = occ.vsub(wc, p)
+                    radial = occ.vsub(radial, occ.vmul(n, occ.vdot(radial, n)))
+                    vote += 1 if occ.vdot(nn, radial) > 0 else -1
+            if vote <= 0:
+                continue
+            # other end: through (inner loop of a parallel plane) or blind (a bottom face)
+            pts = []
+            for j in ring:
+                pts += _edge_samples(fl[j], 4)
+            ts = [occ.project_on_axis(p, wc, n) for p in pts]
+            t0, t1 = min(ts), max(ts)
+            depth = t1 - t0
+            ends = {k for j in ring for k in adj[j]} - ring - {i}
+            bottom = [k for k in ends if infos[k]["type"] == "plane"
+                      and occ.parallel(infos[k]["normal"], n, 1.0)
+                      and abs(occ.project_on_axis(_centroid_of(fl[k]), wc, n) - t0) < max(tol, 1e-3 * depth)
+                      and _inside_contour(fl[k], w, n)]
+            faces = set(ring)
+            through = not bottom
+            if bottom:
+                faces |= set(bottom)
+            ar = _wire_area(w)
+            bb = occ.bbox(w, optimal=True)
+            size = max(occ.bbox_dims(bb)) if bb else 0.0
+            deq = 2 * math.sqrt(ar / math.pi) if ar > 0 else 0.0
+            assigned |= faces
+            tags = {"prismatic", kind, "through" if through else "blind"}
+            out.append(Hole(id=f"{part_uid}:p{len(out) + 1}", part_uid=part_uid,
+                            face_ids=sorted(faces), tags=tags, diameter=deq, max_diameter=size,
+                            depth=depth, axis_point=wc, axis_dir=n, axial_range=(t0, t1),
+                            openings=2 if through else 1, profile=w, profile_kind=kind,
+                            area=ar, size=size, host_face=i))
+    return out
+
+
+def _edge_ends(e):
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    c = BRepAdaptor_Curve(e)
+    a, b = c.Value(c.FirstParameter()), c.Value(c.LastParameter())
+    return (b.X(), b.Y(), b.Z()), (a.X(), a.Y(), a.Z())
+
+
+def _shared_edges(f1, f2) -> list:
+    e2 = occ.edges(f2)
+    return [e for e in occ.edges(f1) if any(e.IsSame(x) for x in e2)]
+
+
+def _inside_contour(face, wire, n) -> bool:
+    """True if the face lies within the contour (projected along n)."""
+    bf, bw = occ.bbox(face), occ.bbox(wire)
+    if bf is None or bw is None:
+        return False
+    tol = 1e-3 * max(occ.bbox_dims(bw)) + 1e-6
+    for a in range(3):
+        if abs(n[a]) > 0.9:
+            continue
+        if bf[a] < bw[a] - tol or bf[a + 3] > bw[a + 3] + tol:
+            return False
+    return True
 
 
 def _classify(hid, part_uid, group, fl, infos, adj, loc, d) -> Hole:
@@ -440,7 +774,7 @@ def associate(model: Model, fasteners: Iterable[dict], max_distance: float = 1.0
         if p.uid not in cache:
             cache[p.uid] = detect_part_holes(p)
         for h in cache[p.uid]:
-            if "irregular" in h.tags:
+            if "irregular" in h.tags or h.profile_kind:
                 continue
             for f in near:
                 if not occ.parallel(h.world_dir, f["dir"], angle_tol):
@@ -540,9 +874,17 @@ def _accept(new, old, holes: list[Hole]) -> tuple[bool, str]:
     v0, v1 = occ.volume(old), occ.volume(new)
     if v1 < v0 - 1e-6 * max(v0, 1.0):
         return False, "volume decreased"
-    expected = sum(math.pi * (0.5 * h.max_diameter) ** 2 * max(h.depth, 1e-6) for h in holes)
+    expected = sum((h.area if h.area > 0 else math.pi * (0.5 * h.max_diameter) ** 2) * max(h.depth, 1e-6)
+                   for h in holes)
     if v1 - v0 > 1.5 * expected + 1e-6 * max(v0, 1.0):
         return False, "unexpected volume growth"
+    if all(h.profile_kind for h in holes) and abs((v1 - v0) - expected) > 0.01 * expected + 1e-6:
+        return False, "filled volume differs from opening volume"
+    b0, b1 = occ.bbox(old), occ.bbox(new)
+    if b0 and b1:
+        tol = 1e-5 * max(occ.bbox_dims(b0)) + 1e-6
+        if any(b1[k] < b0[k] - tol for k in range(3)) or any(b1[k] > b0[k] + tol for k in range(3, 6)):
+            return False, "part envelope / wall thickness changed"
     return True, ""
 
 

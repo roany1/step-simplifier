@@ -29,7 +29,9 @@ def test_recognition(model):
 def test_hole_detection(part):
     hs = H.detect_part_holes(part("Base_Plate"))
     kinds = [h.kind for h in hs]
-    assert sum(1 for h in hs if "irregular" not in h.tags) == 8
+    assert sum(1 for h in hs if not h.profile_kind and "irregular" not in h.tags) == 8
+    engr = [h for h in hs if h.profile_kind == "rectangular"]
+    assert len(engr) == 5 and all("blind" in h.tags for h in engr)
     assert any("counterbored" in k for k in kinds)
     assert any("countersunk" in k for k in kinds)
     assert any(k.startswith("blind") for k in kinds)
@@ -41,7 +43,7 @@ def test_hole_detection(part):
 
 def test_hole_healing_volume(part):
     plate = part("Base_Plate")
-    hs = [h for h in H.detect_part_holes(plate) if "irregular" not in h.tags]
+    hs = [h for h in H.detect_part_holes(plate) if "irregular" not in h.tags and not h.profile_kind]
     v0 = occ.volume(plate.shape)
     new, res = H.heal_shape(plate.shape, hs, "defeature")
     assert all(r.ok for r in res)
@@ -52,7 +54,7 @@ def test_hole_healing_volume(part):
     expected += math.pi * 3.3 ** 2 * 9 + math.pi * 3 / 3 * (3.3 ** 2 + 3.3 * 6.3 + 6.3 ** 2)  # csk
     expected += math.pi * 2.5 ** 2 * 8 + math.pi * 2.5 ** 2 * 1.44 / 3      # blind + tip
     assert abs(dv - expected) / expected < 0.01
-    assert not [h for h in H.detect_holes(new) if "irregular" not in h.tags]
+    assert not [h for h in H.detect_holes(new) if "irregular" not in h.tags and not h.profile_kind]
 
 
 def test_fill_method_matches(part):
@@ -72,7 +74,7 @@ def test_remove_fasteners_and_heal(model):
     assert r.stats["holes_closed"] == 5     # 4 screw holes + dowel hole
     assert not r.rolled_back
     plate = next(p for p in ses.model.parts() if p.name == "Base_Plate")
-    left = [h for h in H.detect_part_holes(plate) if "irregular" not in h.tags]
+    left = [h for h in H.detect_part_holes(plate) if "irregular" not in h.tags and not h.profile_kind]
     assert len(left) == 3                    # counterbore, countersink, blind are not occupied
     assert plate.status == "modified"
     # the original model is untouched
@@ -99,3 +101,63 @@ def test_recognizer_plugin(model):
         assert c["CAP_C12"].category == "spacer" and "ml-model" in c["CAP_C12"].reasons
     finally:
         F.unregister_recognizer(ai)
+
+
+EXPECTED_PANEL = ["single_d", "double_d", "dsub", "slot", "rectangular", "rectangular", "square",
+                  "elliptical", "anti_rotation", "mixed"]
+
+
+def test_connector_panel_profiles(part):
+    hs = H.detect_part_holes(part("Rear_Connector_Panel"))
+    prof = sorted((h for h in hs if h.profile_kind), key=lambda h: h.axis_point[0])
+    assert [h.profile_kind for h in prof] == EXPECTED_PANEL
+    assert all("through" in h.tags and abs(h.depth - 2.0) < 1e-6 for h in prof)
+    vents = [h for h in hs if h.vent]
+    assert len(vents) == 8
+
+
+def test_connector_panel_healing_keeps_thickness(part):
+    import pytest
+    panel = part("Rear_Connector_Panel")
+    hs = [h for h in H.detect_part_holes(panel) if h.profile_kind]
+    v0 = occ.volume(panel.shape)
+    bb0 = occ.bbox(panel.shape)
+    for method in ("defeature", "fill"):
+        new, res = H.heal_shape(panel.shape, hs, method)
+        assert all(r.ok for r in res), method
+        assert occ.is_valid(new)
+        assert occ.volume(new) - v0 == pytest.approx(sum(h.area * h.depth for h in hs), rel=1e-4)
+        assert occ.bbox(new) == pytest.approx(bb0, abs=1e-6)      # wall thickness unchanged
+        assert not [h for h in H.detect_holes(new) if h.profile_kind]
+
+
+def test_profile_filter_and_vents(part):
+    hs = H.detect_part_holes(part("Rear_Connector_Panel"))
+    f = H.HoleFilter(types={"through", "dsub", "single_d", "double_d"})
+    kinds = sorted(h.profile_kind for h in hs if f.accepts(h))
+    assert kinds == ["double_d", "dsub", "single_d"]
+    assert not [h for h in hs if h.vent and H.HoleFilter(keep_vents=True).accepts(h)]
+    assert len([h for h in hs if H.HoleFilter(max_size=10.5).accepts(h) and h.profile_kind]) == 5
+    assert not [h for h in hs if h.profile_kind and H.HoleFilter(max_wall=1.5).accepts(h)]
+
+
+def test_classify_profile_unit():
+    from stepsimplifier.demo import profile, PANEL_CUTOUTS
+    from OCP.BRepTools import BRepTools
+    expect = dict(zip(PANEL_CUTOUTS, EXPECTED_PANEL))
+    for kind in PANEL_CUTOUTS:
+        w = occ.static(BRepTools, "OuterWire")(occ.faces(profile(kind, 0, 0))[0])
+        assert H.classify_profile(w)[0] == expect[kind], kind
+
+
+def test_sizes_do_not_depend_on_display_mesh(model):
+    """A displayed (tessellated) part must give the same sizes and candidates."""
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    before = [(c.name, c.category) for c in F.recognize(model)]
+    panel = next(p for p in model.parts() if p.name == "Rear_Connector_Panel")
+    s0 = [h.size for h in H.detect_part_holes(panel) if h.profile_kind]
+    for p in model.parts():
+        BRepMesh_IncrementalMesh(p.shape, 0.5, False, 0.5, True)
+        p._props = None
+    assert [(c.name, c.category) for c in F.recognize(model)] == before
+    assert [h.size for h in H.detect_part_holes(panel) if h.profile_kind] == s0

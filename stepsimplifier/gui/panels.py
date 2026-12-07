@@ -22,6 +22,9 @@ from ..core import simulation as SIM
 from ..core import session as S
 from ..i18n import tr
 
+PROFILE_TYPES = ["rectangular", "square", "elliptical", "slot", "single_d", "double_d", "dsub",
+                 "anti_rotation", "mixed"]
+
 
 # ================================================================ helpers
 
@@ -530,6 +533,14 @@ class HolesPanel(BasePanel):
             self.cb[k] = c
             grid.addWidget(c, i, 0)
         lay.addWidget(g)
+        g2 = QGroupBox(tr("h_profiles"))
+        grid2 = QGridLayout(g2)
+        for i, k in enumerate(PROFILE_TYPES):
+            c = QCheckBox(tr(f"h_{k}"))
+            c.setChecked(True)
+            self.cb[f"h_{k}"] = c
+            grid2.addWidget(c, i // 2, i % 2)
+        lay.addWidget(g2)
         f = QFormLayout()
         self.sp_dmin = dspin(0.0, 0, 1e5, 3, 0.5)
         self.sp_dmax = dspin(20.0, 0, 1e5, 3, 0.5)
@@ -538,8 +549,11 @@ class HolesPanel(BasePanel):
         self.sp_tol = dspin(0.001, 1e-6, 10, 4, 0.001)
         self.sp_assoc = dspin(1.0, 0, 100, 3, 0.1)
         self.sp_func = dspin(20.0, 0, 1e5, 2, 1)
+        self.sp_wall = dspin(10.0, 0, 1e5, 3, 0.5)
+        self.sp_size = dspin(50.0, 0, 1e6, 2, 1)
         for k, w in (("h_dmin", self.sp_dmin), ("h_dmax", self.sp_dmax), ("h_depmin", self.sp_depmin),
-                     ("h_depmax", self.sp_depmax), ("h_tol", self.sp_tol), ("h_assoc", self.sp_assoc),
+                     ("h_depmax", self.sp_depmax), ("h_wall", self.sp_wall), ("h_size", self.sp_size),
+                     ("h_tol", self.sp_tol), ("h_assoc", self.sp_assoc),
                      ("h_func_d", self.sp_func)):
             f.addRow(tr(k), w)
         self.cb_method = QComboBox()
@@ -556,6 +570,16 @@ class HolesPanel(BasePanel):
         b = QPushButton(tr("analyze"))
         b.clicked.connect(self.analyze)
         lay.addWidget(b)
+        hb = QHBoxLayout()
+        b1 = QPushButton(tr("h_from_face"))
+        b1.setToolTip(tr("h_from_face_tip"))
+        b1.clicked.connect(lambda: self.from_selection("face"))
+        b2 = QPushButton(tr("h_from_pick"))
+        b2.setToolTip(tr("h_from_pick_tip"))
+        b2.clicked.connect(lambda: self.from_selection("pick"))
+        hb.addWidget(b1)
+        hb.addWidget(b2)
+        lay.addLayout(hb)
         self.table = CandidateTable([tr("c_part"), tr("c_hole"), tr("c_kind"), tr("c_d"), tr("c_dmax"),
                                      tr("c_depth"), tr("c_vent"), tr("c_fastener"), tr("c_protected")])
         self.table.rowActivated.connect(self._show)
@@ -573,11 +597,7 @@ class HolesPanel(BasePanel):
         return self.cb_method.currentData()
 
     def hole_filter(self, for_fasteners: bool = False) -> H.HoleFilter:
-        types = set()
-        for t in ("through", "blind", "threaded", "countersunk", "counterbored", "cylindrical",
-                  "conical", "irregular"):
-            if self.cb[f"h_{t}"].isChecked():
-                types.add(t)
+        types = {t for t in H.HOLE_TYPES if self.cb[f"h_{t}"].isChecked()}
         within = self.cb["h_within_d"].isChecked()
         return H.HoleFilter(
             types=types,
@@ -587,6 +607,7 @@ class HolesPanel(BasePanel):
             keep_vents=self.cb["h_keep_vents"].isChecked() and not for_fasteners,
             keep_functional=self.cb["h_keep_functional"].isChecked(),
             functional_min_diameter=self.sp_func.value(),
+            max_wall=self.sp_wall.value(), max_size=self.sp_size.value(),
             protected_ids=set(self.protected_ids))
 
     def analyze(self):
@@ -655,6 +676,53 @@ class HolesPanel(BasePanel):
     def _show(self, hs):
         self._preview(hs)
 
+    def from_selection(self, mode: str):
+        """Openings picked in 3D.
+
+        mode 'face': every opening of the selected faces (all openings of a face);
+        mode 'pick': only the openings whose wall, contour edge or contour wire
+        was picked (selective closing of single openings).
+        """
+        if not self.need_model():
+            return
+        picks = [(u, s_) for u, s_ in self.mw.viewer.selected() if s_ is not None]
+        if not picks:
+            QMessageBox.information(self, tr("info"), tr("h_pick_hint"))
+            return
+        model = self.session.model
+        flt = self.hole_filter()
+        out = []
+        by_part: dict = {}
+        for u, sub in picks:
+            by_part.setdefault(u, []).append(sub)
+        for u, subs in by_part.items():
+            node = model.find(u)
+            if node is None or node.is_effectively_protected():
+                continue
+            hs = H.detect_part_holes(node, tol=self.sp_tol.value())
+            fl, adj, _ = occ.face_adjacency(node.world_shape())
+            for sub in subs:
+                sel_faces = {i for i, f in enumerate(fl) if f.IsPartner(sub)} if \
+                    sub.ShapeType() == occ.TopAbs_FACE else set()
+                sel_edges = occ.edges(sub) if sub.ShapeType() in (occ.TopAbs_EDGE, occ.TopAbs_WIRE) else []
+                for h in hs:
+                    hit = False
+                    if sel_faces:
+                        if mode == "face":
+                            hit = bool(sel_faces & set(h.face_ids)) or any(
+                                sel_faces & adj[i] for i in h.face_ids) or h.host_face in sel_faces
+                        else:
+                            hit = bool(sel_faces & set(h.face_ids))
+                    elif sel_edges:
+                        hedges = [e for i in h.face_ids for e in occ.edges(fl[i])]
+                        hit = any(e.IsPartner(x) for e in sel_edges for x in hedges)
+                    if hit and h not in out:
+                        out.append(h)
+        if mode == "face":
+            out = [h for h in out if flt.accepts(h)]
+        self._fill(model, out)
+        self.mw.log(f"{tr('h_from_face') if mode == 'face' else tr('h_from_pick')}: {len(out)}")
+
     def protect_checked(self):
         for h in self.table.checked():
             self.protected_ids.add(h.id)
@@ -678,8 +746,8 @@ class HolesPanel(BasePanel):
         self.table.set_rows([])
 
     def settings(self) -> dict:
-        return {"types": [t for t in ("through", "blind", "threaded", "countersunk", "counterbored",
-                                      "cylindrical", "conical", "irregular") if self.cb[f"h_{t}"].isChecked()],
+        return {"types": [t for t in H.HOLE_TYPES if self.cb[f"h_{t}"].isChecked()],
+                "max_wall": self.sp_wall.value(), "max_size": self.sp_size.value(),
                 "min_diameter": self.sp_dmin.value(), "max_diameter": self.sp_dmax.value(),
                 "min_depth": self.sp_depmin.value(), "max_depth": self.sp_depmax.value(),
                 "tolerance": self.sp_tol.value(), "assoc_distance": self.sp_assoc.value(),
@@ -689,9 +757,10 @@ class HolesPanel(BasePanel):
 
     def apply_settings(self, d: dict):
         types = set(d.get("types", []))
-        for t in ("through", "blind", "threaded", "countersunk", "counterbored", "cylindrical",
-                  "conical", "irregular"):
+        for t in H.HOLE_TYPES:
             self.cb[f"h_{t}"].setChecked(t in types)
+        self.sp_wall.setValue(d.get("max_wall", 10.0))
+        self.sp_size.setValue(d.get("max_size", 50.0))
         self.cb["h_within_d"].setChecked(True)
         self.sp_dmin.setValue(d.get("min_diameter", 0))
         self.sp_dmax.setValue(d.get("max_diameter", 20))

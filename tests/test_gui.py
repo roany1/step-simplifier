@@ -34,7 +34,7 @@ def test_main_window_workflow(app, demo_step, lang, monkeypatch, tmp_path):
     w.show()
     w.open_file(demo_step)
     _wait(app, w)
-    assert w.session is not None and len(w.session.model.parts()) == 20
+    assert w.session is not None and len(w.session.model.parts()) == 21
     w.apply_preset("thermal")
     fp = w.panels["fasteners"]
     fp.analyze()
@@ -42,7 +42,7 @@ def test_main_window_workflow(app, demo_step, lang, monkeypatch, tmp_path):
     assert fp.table.rowCount() == 11
     fp.apply()
     _wait(app, w)
-    assert len(w.session.model.parts()) == 9
+    assert len(w.session.model.parts()) == 10
     assert w.session.totals()["holes_closed"] == 5
     dp = w.panels["defeature"]
     dp.analyze()

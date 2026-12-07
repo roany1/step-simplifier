@@ -58,6 +58,100 @@ def hex_prism(cx, cy, z, across_flats, h):
     return BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, h)).Shape()
 
 
+# ------------------------------------------------------------ 2D profiles
+
+def _wire(edges):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeWire
+    mw = BRepBuilderAPI_MakeWire()
+    for e in edges:
+        mw.Add(e)
+    return mw.Wire()
+
+
+def _line(a, b):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    return BRepBuilderAPI_MakeEdge(gp_Pnt(*a), gp_Pnt(*b)).Edge()
+
+
+def _arc(a, m, b):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+    from OCP.GC import GC_MakeArcOfCircle
+    return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(gp_Pnt(*a), gp_Pnt(*m), gp_Pnt(*b)).Value()).Edge()
+
+
+def _face(wire):
+    return BRepBuilderAPI_MakeFace(wire, True).Face()
+
+
+def _rounded(face, r):
+    from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet2d
+    mk = BRepFilletAPI_MakeFillet2d(face)
+    for v in occ.vertices(face):
+        mk.AddFillet(v, r)
+    mk.Build()
+    return mk.Shape()
+
+
+def _poly(pts):
+    poly = BRepBuilderAPI_MakePolygon()
+    for p in pts:
+        poly.Add(gp_Pnt(*p))
+    poly.Close()
+    return _face(poly.Wire())
+
+
+def profile(kind: str, cx: float, cy: float, z: float = 0.0):
+    """Planar face of a connector / panel cut-out centred on (cx, cy)."""
+    def P(x, y):
+        return (cx + x, cy + y, z)
+    if kind == "single_d":          # Ø10 with one flat at 4 mm
+        return _face(_wire([_arc(P(3, 4), P(0, -5), P(-3, 4)), _line(P(-3, 4), P(3, 4))]))
+    if kind == "double_d":          # Ø10 with two flats at ±4 mm
+        return _face(_wire([_arc(P(3, -4), P(5, 0), P(3, 4)), _line(P(3, 4), P(-3, 4)),
+                            _arc(P(-3, 4), P(-5, 0), P(-3, -4)), _line(P(-3, -4), P(3, -4))]))
+    if kind == "slot":              # 20 x 6 slot
+        return _face(_wire([_line(P(-7, -3), P(7, -3)), _arc(P(7, -3), P(10, 0), P(7, 3)),
+                            _line(P(7, 3), P(-7, 3)), _arc(P(-7, 3), P(-10, 0), P(-7, -3))]))
+    if kind == "dsub":              # DE-9 shell cut-out: rounded trapezoid
+        return _rounded(_poly([P(-9.6, 5.4), P(9.6, 5.4), P(8.2, -5.4), P(-8.2, -5.4)]), 1.0)
+    if kind == "rectangular":
+        return _poly([P(-6, -4), P(6, -4), P(6, 4), P(-6, 4)])
+    if kind == "rounded_rect":
+        return _rounded(_poly([P(-7, -4), P(7, -4), P(7, 4), P(-7, 4)]), 1.5)
+    if kind == "square":
+        return _poly([P(-4, -4), P(4, -4), P(4, 4), P(-4, 4)])
+    if kind == "elliptical":
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge
+        from OCP.gp import gp_Elips
+        el = gp_Elips(gp_Ax2(gp_Pnt(*P(0, 0)), Z), 6.0, 3.0)
+        return _face(_wire([BRepBuilderAPI_MakeEdge(el).Edge()]))
+    if kind == "anti_rotation":     # Ø8 with a 2 mm key
+        y0 = math.sqrt(16 - 1)
+        return _face(_wire([_arc(P(1, y0), P(0, -4), P(-1, y0)), _line(P(-1, y0), P(-1, 5)),
+                            _line(P(-1, 5), P(1, 5)), _line(P(1, 5), P(1, y0))]))
+    if kind == "mixed":             # arc + segments (half-round tab)
+        return _face(_wire([_line(P(-5, -3), P(5, -3)), _line(P(5, -3), P(5, 1)),
+                            _arc(P(5, 1), P(0, 6), P(-5, 1)), _line(P(-5, 1), P(-5, -3))]))
+    raise ValueError(kind)
+
+
+PANEL_CUTOUTS = ["single_d", "double_d", "dsub", "slot", "rectangular", "rounded_rect", "square",
+                 "elliptical", "anti_rotation", "mixed"]
+
+
+def connector_panel(thickness: float = 2.0):
+    """Rear panel with every connector / panel cut-out type, a round hole and vents."""
+    W, H = 230.0, 40.0
+    panel = box(0, 0, 0, W, H, thickness)
+    tools = []
+    for k, kind in enumerate(PANEL_CUTOUTS):
+        f = profile(kind, 14 + 21 * k, 20, -1)
+        tools.append(BRepPrimAPI_MakePrism(f, gp_Vec(0, 0, thickness + 2)).Shape())
+    for k in range(8):                                   # vent array
+        tools.append(cyl(222, 4 + 4.5 * k, -1, 1.2, thickness + 2))
+    return cut(panel, *tools)
+
+
 def translate(x, y, z) -> gp_Trsf:
     t = gp_Trsf()
     t.SetTranslation(gp_Vec(x, y, z))
@@ -174,6 +268,9 @@ def build_demo_model() -> Model:
     pin = fas.add(Node("ISO 8734 4x16", shape=dowel_pin(), color=(0.7, 0.7, 0.7), prototype="pin"))
     pin.trsf = translate(210, 85, 6)
 
+    cp = root.add(Node("Rear_Connector_Panel", shape=connector_panel(), color=(0.55, 0.58, 0.6),
+                       prototype="panel"))
+    cp.trsf = translate(-5, -60, 0)
     el = root.add(Node("Electronics", kind="assembly"))
     p = el.add(Node("PCB_Main", shape=pcb(), color=(0.0, 0.45, 0.1), prototype="pcb"))
     p.trsf = translate(40, 45, 20)

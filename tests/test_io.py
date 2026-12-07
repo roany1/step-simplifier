@@ -9,7 +9,7 @@ from stepsimplifier.demo import build_demo_model
 def test_import_structure(model):
     names = [n.name for n in model.nodes()]
     assert "Fasteners" in names and "Electronics" in names
-    assert len(model.parts()) == 20            # fan is split into 2 bodies
+    assert len(model.parts()) == 21            # fan is split into 2 bodies
     plate = next(p for p in model.parts() if p.name == "Base_Plate")
     assert plate.color is not None and abs(plate.color[0] - 0.6) < 0.01
     screw = next(p for p in model.parts() if p.name == "ISO 4762 M6x22 - 2")
