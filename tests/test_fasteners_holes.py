@@ -161,3 +161,43 @@ def test_sizes_do_not_depend_on_display_mesh(model):
         p._props = None
     assert [(c.name, c.category) for c in F.recognize(model)] == before
     assert [h.size for h in H.detect_part_holes(panel) if h.profile_kind] == s0
+
+
+def _nurbs(shape):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+    return BRepBuilderAPI_NurbsConvert(shape, True).Shape()
+
+
+def test_holes_on_bspline_geometry():
+    """STEP files often carry holes as B-spline / revolution surfaces."""
+    import pytest
+    from collections import Counter
+    from stepsimplifier.demo import base_plate, connector_panel
+    for make in (base_plate, connector_panel):
+        p, n = make(), _nurbs(make())
+        assert Counter(h.kind for h in H.detect_holes(p)) == Counter(h.kind for h in H.detect_holes(n))
+    # closing all holes of the plate gives the same volume as on analytic geometry
+    p, n = base_plate(), _nurbs(base_plate())
+    hp = [h for h in H.detect_holes(p) if "irregular" not in h.tags]
+    hn = [h for h in H.detect_holes(n) if "irregular" not in h.tags]
+    a, _ = H.heal_shape(p, hp, "auto")
+    b, res = H.heal_shape(n, hn, "auto")
+    assert all(r.ok for r in res) and occ.is_valid(b)
+    assert occ.volume_precise(b) - occ.volume_precise(n) == pytest.approx(
+        occ.volume_precise(a) - occ.volume_precise(p), rel=1e-4)
+    # single openings of the NURBS connector panel (as picked in 3D)
+    n = _nurbs(connector_panel())
+    for h in [h for h in H.detect_holes(n) if h.profile_kind in ("single_d", "dsub", "elliptical")]:
+        new, res = H.heal_shape(n, [h], "auto")
+        assert res[0].ok, (h.kind, res[0].message)
+
+
+def test_features_on_bspline_geometry():
+    from collections import Counter
+    from stepsimplifier.demo import base_plate
+    from stepsimplifier.core import defeaturing as D
+    from stepsimplifier.core.model import Node
+    n = _nurbs(base_plate())
+    fs = D.find_features(Node("x", shape=n), {"fillet", "chamfer", "text", "boss"},
+                         D.DefeatureSettings(fillet_max_radius=6))
+    assert Counter(f.kind for f in fs) == {"fillet": 4, "chamfer": 4, "text": 5, "boss": 1}

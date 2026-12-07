@@ -210,6 +210,18 @@ def volume(shape) -> float:
     return p.Mass()
 
 
+def volume_precise(shape, eps: float = 1e-7) -> float:
+    """Volume by adaptive integration (accurate also on B-spline faces)."""
+    if shape is None or shape.IsNull():
+        return 0.0
+    p = GProp_GProps()
+    try:
+        static(BRepGProp, "VolumeProperties")(shape, p, eps, False)
+    except TypeError:
+        static(BRepGProp, "VolumeProperties")(shape, p)
+    return p.Mass()
+
+
 def area(shape) -> float:
     if shape is None or shape.IsNull():
         return 0.0
@@ -280,18 +292,84 @@ SURF_NAMES = {
 }
 
 
+CANONICAL_TOL = 1e-4          # mm: free-form surface accepted as analytic within this gap
+_ANALYTIC = {GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus}
+_canon_cache: dict = {}
+
+
+def canonical_adaptor(face):
+    """Analytic adaptor of a face.
+
+    Many CAD systems export planes, cylinders and cones as B-spline or
+    revolution surfaces. They are converted back to the analytic form when the
+    deviation is below CANONICAL_TOL, so holes and features are recognised on
+    such files too. Returns (adaptor, converted_flag).
+    """
+    from OCP.GeomAdaptor import GeomAdaptor_Surface
+    ad = BRepAdaptor_Surface(face, True)
+    if ad.GetType() in _ANALYTIC:
+        return ad, False
+    key = hash(face)
+    hit = _canon_cache.get(key)
+    if hit is not None and hit[0].IsSame(face):
+        return (hit[1], True) if hit[1] is not None else (ad, False)
+    res = None
+    try:
+        from OCP.GeomConvert import GeomConvert_SurfToAnaSurf
+        surf = static(BRep_Tool, "Surface")(face)
+        conv = GeomConvert_SurfToAnaSurf(surf)
+        r = conv.ConvertToAnalytical(CANONICAL_TOL)
+        if r is not None:
+            g = GeomAdaptor_Surface(r)
+            if g.GetType() in _ANALYTIC:
+                res = g
+    except Exception:
+        res = None
+    if len(_canon_cache) > 50000:
+        _canon_cache.clear()
+    _canon_cache[key] = (face, res)
+    return (res, True) if res is not None else (ad, False)
+
+
 def surface_type(face) -> str:
     try:
-        return SURF_NAMES.get(BRepAdaptor_Surface(face, True).GetType(), "other")
+        ad, _ = canonical_adaptor(face)
+        return SURF_NAMES.get(ad.GetType(), "other")
     except Exception:
         return "other"
 
 
+def _angular_span(face, loc, d) -> float:
+    """Angle (rad) covered by a face around an axis, from points sampled on it."""
+    from OCP.BRepTools import BRepTools
+    umin, umax, vmin, vmax = static(BRepTools, "UVBounds")(face)
+    ad = BRepAdaptor_Surface(face, True)
+    d = vunit(d)
+    ref = None
+    angs = []
+    for i in range(24):
+        for j in (0.25, 0.5, 0.75):
+            q = ad.Value(umin + (umax - umin) * (i + 0.5) / 24, vmin + (vmax - vmin) * j)
+            w = vsub((q.X(), q.Y(), q.Z()), loc)
+            w = vsub(w, vmul(d, vdot(w, d)))
+            if vnorm(w) < 1e-12:
+                continue
+            if ref is None:
+                ref = vunit(w)
+                ref2 = vcross(d, ref)
+            angs.append(math.atan2(vdot(w, ref2), vdot(w, ref)) % (2 * math.pi))
+    if len(angs) < 2:
+        return 0.0
+    angs.sort()
+    gaps = [b - a for a, b in zip(angs, angs[1:])] + [angs[0] + 2 * math.pi - angs[-1]]
+    return 2 * math.pi - max(gaps)
+
+
 def face_info(face) -> dict:
     """Geometric description of a face useful for feature recognition."""
-    ad = BRepAdaptor_Surface(face, True)
+    ad, converted = canonical_adaptor(face)
     t = SURF_NAMES.get(ad.GetType(), "other")
-    info = {"type": t, "reversed": face.Orientation() == TopAbs_REVERSED}
+    info = {"type": t, "reversed": face.Orientation() == TopAbs_REVERSED, "converted": converted}
     if t == "cylinder":
         c = ad.Cylinder()
         ax = c.Axis()
@@ -316,8 +394,23 @@ def face_info(face) -> dict:
     elif t == "sphere":
         sp = ad.Sphere()
         info.update(radius=sp.Radius(), center=_p(sp.Location()))
-    info["u"] = (ad.FirstUParameter(), ad.LastUParameter())
-    info["v"] = (ad.FirstVParameter(), ad.LastVParameter())
+    if converted:
+        # parameters of the original free-form surface
+        from OCP.BRepTools import BRepTools
+        umin, umax, vmin, vmax = static(BRepTools, "UVBounds")(face)
+        info["u"] = (umin, umax)
+        info["v"] = (vmin, vmax)
+        if t in ("cylinder", "cone"):
+            span = _angular_span(face, info["axis_loc"], info["axis_dir"])
+            info["u"] = (0.0, span)
+        if t == "plane":
+            # orientation of the free-form face against the analytic normal
+            p, n = face_point_normal(face)
+            if n is not None and vdot(n, info["normal"]) < 0:
+                info["normal"] = vmul(info["normal"], -1.0)
+    else:
+        info["u"] = (ad.FirstUParameter(), ad.LastUParameter())
+        info["v"] = (ad.FirstVParameter(), ad.LastVParameter())
     return info
 
 

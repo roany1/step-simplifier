@@ -11,7 +11,7 @@ def compute_properties(shape) -> dict:
         return {}
     fl = occ.faces(shape)
     sl = occ.solids(shape)
-    vol = abs(occ.volume(shape)) if sl else 0.0
+    vol = abs(occ.volume_precise(shape)) if sl else 0.0
     ar = occ.area(shape)
     bb = occ.bbox(shape)
     dims = occ.bbox_dims(bb)

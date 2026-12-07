@@ -1,6 +1,6 @@
 # STEP Simplifier — Manuale di utilizzo
 
-Autore: Roany Romano · versione 1.1.0 · 7 dicembre 2026
+Autore: Roany Romano · versione 1.1.1 · 7 dicembre 2026
 
 ## 1. Introduzione e installazione
 
@@ -37,7 +37,7 @@ La finestra ha la vista 3D al centro e cinque pannelli agganciabili, che si poss
 
 **Mouse:** sinistro trascina = ruota; centrale o Shift+sinistro = sposta; rotella o destro trascina = zoom; clic = seleziona; Ctrl+clic o Shift+clic = aggiunge/toglie dalla selezione.
 
-**Modalità di selezione** (Visualizza › Selezione): Componenti, Corpi, Facce, Contorni, Spigoli, Vertici. Facce, contorni e spigoli servono per le misure, per rimuovere nervature e per scegliere le aperture da chiudere; i componenti per tutte le altre operazioni. Selezione nell'albero e nella vista restano sincronizzate.
+**Modalità di selezione** (Visualizza › Selezione): Componenti, Corpi, Facce, Fori / aperture, Contorni, Spigoli, Vertici. In modalità **Fori / aperture** un clic sulla parete di un foro lo evidenzia tutto e lo inserisce nell'elenco di Hole Healing (Ctrl+clic per aggiungerne altri). Facce, contorni e spigoli servono per le misure, per rimuovere nervature e per scegliere le aperture da chiudere; i componenti per tutte le altre operazioni. Selezione nell'albero e nella vista restano sincronizzate.
 
 ## 3. Flusso di lavoro consigliato (analisi termica)
 
@@ -193,6 +193,7 @@ Per salvare le impostazioni correnti come preset tuo usa il pulsante disco accan
 - **Volumi fluidi interni** solo con involucro stagno; l'area di contatto non viene calcolata.
 - **Materiali e massa:** quasi mai presenti nello STEP; per la massa serve una densità.
 - **Unità:** tutto viene convertito in millimetri.
+- **File con superfici B-spline:** piani, cilindri e coni esportati come B-spline vengono riconosciuti (tolleranza 0,0001 mm), ma la chiusura di ogni foro richiede 1–2 secondi invece di circa 0,05.
 - **Assiemi molto grandi** (migliaia di parti) non sono ancora stati misurati: le analisi possono richiedere minuti.
 
 ### 6.2 Problemi frequenti

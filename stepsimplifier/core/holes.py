@@ -325,7 +325,13 @@ def classify_profile(wire, n=None) -> tuple[str, dict]:
         elif t == GeomAbs_Ellipse:
             ellipses += 1
         else:
-            other += 1
+            ca = _canonical_edge(c)
+            if ca is None:
+                other += 1
+            elif ca[0] == "line":
+                lines.append([ca[1], ca[2], occ.vunit(occ.vsub(ca[2], ca[1])), occ.vnorm(occ.vsub(ca[2], ca[1]))])
+            else:
+                arcs.append([ca[1], ca[2], ca[3]])
     # merge arcs of the same circle
     merged: list = []
     for a in arcs:
@@ -421,6 +427,47 @@ def classify_profile(wire, n=None) -> tuple[str, dict]:
     if lines and not arcs:
         return "irregular", data
     return "mixed", data
+
+
+def _canonical_edge(c, tol: float = 1e-4):
+    """Recognise a free-form edge curve as a line or a circular arc (by sampling).
+
+    Returns ("line", p0, p1) | ("arc", centre, radius, span) | None.
+    """
+    import numpy as np
+    a, b = c.FirstParameter(), c.LastParameter()
+    P = []
+    for k in range(25):
+        q = c.Value(a + (b - a) * k / 24)
+        P.append((q.X(), q.Y(), q.Z()))
+    P = np.array(P)
+    chord = P[-1] - P[0]
+    L = np.linalg.norm(chord)
+    if L > 1e-9:
+        u = chord / L
+        dev = np.linalg.norm(np.cross(P - P[0], u), axis=1).max()
+        if dev <= tol:
+            return ("line", tuple(P[0]), tuple(P[-1]))
+    # circle through three points, then check all samples
+    p1, p2, p3 = P[0], P[12], P[-1] if L > 1e-9 else P[18]
+    v1, v2 = p2 - p1, p3 - p1
+    nrm = np.cross(v1, v2)
+    nn = np.dot(nrm, nrm)
+    if nn < 1e-18:
+        return None
+    centre = p1 + (np.dot(v2, v2) * np.cross(nrm, v1) + np.dot(v1, v1) * np.cross(v2, nrm)) / (2 * nn)
+    r = np.linalg.norm(P - centre, axis=1)
+    R = r.mean()
+    if np.abs(r - R).max() > tol or abs(np.dot(P - centre, nrm / np.sqrt(nn))).max() > tol:
+        return None
+    # swept angle
+    e1 = (P[0] - centre) / R
+    e2 = np.cross(nrm / np.sqrt(nn), e1)
+    ang = np.unwrap(np.arctan2((P - centre) @ e2, (P - centre) @ e1))
+    span = float(abs(ang[-1] - ang[0]))
+    if L <= 1e-9:
+        span = 2 * math.pi
+    return ("arc", tuple(centre), float(R), span)
 
 
 def _conic_fit(wire, n_per_edge: int = 40) -> str:
@@ -871,7 +918,7 @@ def _accept(new, old, holes: list[Hole]) -> tuple[bool, str]:
         return False, why
     if len(occ.solids(new)) != len(occ.solids(old)):
         return False, "solid count changed"
-    v0, v1 = occ.volume(old), occ.volume(new)
+    v0, v1 = occ.volume_precise(old), occ.volume_precise(new)
     if v1 < v0 - 1e-6 * max(v0, 1.0):
         return False, "volume decreased"
     expected = sum((h.area if h.area > 0 else math.pi * (0.5 * h.max_diameter) ** 2) * max(h.depth, 1e-6)
@@ -880,7 +927,7 @@ def _accept(new, old, holes: list[Hole]) -> tuple[bool, str]:
         return False, "unexpected volume growth"
     if all(h.profile_kind for h in holes) and abs((v1 - v0) - expected) > 0.01 * expected + 1e-6:
         return False, "filled volume differs from opening volume"
-    b0, b1 = occ.bbox(old), occ.bbox(new)
+    b0, b1 = occ.bbox(old, optimal=True), occ.bbox(new, optimal=True)
     if b0 and b1:
         tol = 1e-5 * max(occ.bbox_dims(b0)) + 1e-6
         if any(b1[k] < b0[k] - tol for k in range(3)) or any(b1[k] > b0[k] + tol for k in range(3, 6)):

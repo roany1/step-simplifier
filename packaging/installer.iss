@@ -1,7 +1,7 @@
 ; Inno Setup script - Windows installer for STEP Simplifier (Roany Romano)
 ; Build dist\STEPSimplifier first with packaging\build_windows.bat, then compile this file.
 #define MyAppName "STEP Simplifier"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "Roany Romano"
 #define MyAppExeName "STEPSimplifier.exe"
 

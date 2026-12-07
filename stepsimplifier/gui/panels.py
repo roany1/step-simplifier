@@ -676,7 +676,18 @@ class HolesPanel(BasePanel):
     def _show(self, hs):
         self._preview(hs)
 
-    def from_selection(self, mode: str):
+    def _part_holes(self, node):
+        """Holes of a part, cached per geometry (picking must be quick)."""
+        cache = getattr(self, "_hcache", {})
+        key = (node.uid, id(node.shape), round(self.sp_tol.value(), 9))
+        if key not in cache:
+            if len(cache) > 200:
+                cache.clear()
+            cache[key] = H.detect_part_holes(node, tol=self.sp_tol.value())
+        self._hcache = cache
+        return cache[key]
+
+    def from_selection(self, mode: str, quiet: bool = False):
         """Openings picked in 3D.
 
         mode 'face': every opening of the selected faces (all openings of a face);
@@ -687,6 +698,9 @@ class HolesPanel(BasePanel):
             return
         picks = [(u, s_) for u, s_ in self.mw.viewer.selected() if s_ is not None]
         if not picks:
+            if quiet:
+                self.mw.viewer.clear_overlays()
+                return
             QMessageBox.information(self, tr("info"), tr("h_pick_hint"))
             return
         model = self.session.model
@@ -699,7 +713,7 @@ class HolesPanel(BasePanel):
             node = model.find(u)
             if node is None or node.is_effectively_protected():
                 continue
-            hs = H.detect_part_holes(node, tol=self.sp_tol.value())
+            hs = self._part_holes(node)
             fl, adj, _ = occ.face_adjacency(node.world_shape())
             for sub in subs:
                 sel_faces = {i for i, f in enumerate(fl) if f.IsPartner(sub)} if \
@@ -721,7 +735,14 @@ class HolesPanel(BasePanel):
         if mode == "face":
             out = [h for h in out if flt.accepts(h)]
         self._fill(model, out)
-        self.mw.log(f"{tr('h_from_face') if mode == 'face' else tr('h_from_pick')}: {len(out)}")
+        if quiet:
+            for h in out:
+                self.mw.log(f"   {model.find(h.part_uid).name} {h.id.split(':')[-1]}: {h.kind}, "
+                            f"Ø {h.diameter:.3f} / {h.max_diameter:.3f} mm, {tr('c_depth')} {h.depth:.3f}")
+            if not out:
+                self.mw.log(tr("no_hole_here"))
+        else:
+            self.mw.log(f"{tr('h_from_face') if mode == 'face' else tr('h_from_pick')}: {len(out)}")
 
     def protect_checked(self):
         for h in self.table.checked():

@@ -69,7 +69,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "STEP Simplifier",
             "CFBundleDisplayName": "STEP Simplifier",
-            "CFBundleShortVersionString": "1.1.0",
+            "CFBundleShortVersionString": "1.1.1",
             "NSHumanReadableCopyright": "© 2026 Roany Romano",
             "NSHighResolutionCapable": True,
             "CFBundleDocumentTypes": [{

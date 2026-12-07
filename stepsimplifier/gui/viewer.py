@@ -29,7 +29,8 @@ from OCP.gp import gp_Pln, gp_Pnt, gp_Dir, gp_Trsf, gp_Vec
 
 from ..core import occ
 
-SEL_MODES = {"component": 0, "body": TopAbs_SOLID, "face": TopAbs_FACE, "wire": TopAbs_WIRE,
+SEL_MODES = {"component": 0, "body": TopAbs_SOLID, "face": TopAbs_FACE, "hole": TopAbs_FACE,
+             "wire": TopAbs_WIRE,
              "edge": TopAbs_EDGE, "vertex": TopAbs_VERTEX}
 
 C_CANDIDATE = (1.0, 0.55, 0.0)

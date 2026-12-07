@@ -68,6 +68,11 @@ S: dict[str, tuple[str, str]] = {
     "sel_body": ("Bodies", "Corpi"),
     "sel_face": ("Faces", "Facce"),
     "sel_wire": ("Contours", "Contorni"),
+    "sel_hole": ("Holes / openings", "Fori / aperture"),
+    "hole_mode_hint": ("Holes mode: click a hole wall to highlight the whole hole; Ctrl+click adds more.",
+                       "Modalità fori: clicca la parete di un foro per evidenziarlo tutto; Ctrl+clic per aggiungerne altri."),
+    "no_hole_here": ("The picked face does not belong to a recognised hole or opening.",
+                     "La faccia scelta non appartiene a un foro o a un'apertura riconosciuti."),
     "sel_edge": ("Edges", "Spigoli"),
     "sel_vertex": ("Vertices", "Vertici"),
     # --------------------------------------------------------------- docks

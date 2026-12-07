@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 — 2026-12-07
+- Holes, openings, fillets and chamfers are now recognised on files whose faces are
+  exported as B-spline / revolution surfaces (canonical recognition of planes, cylinders,
+  cones, spheres and tori within 0.0001 mm; lines and arcs recognised on free-form edges).
+  Before, such files showed no holes at all.
+- Precise volume (adaptive integration) in properties and in the healing checks; exact
+  bounding box in the wall-thickness check (no false rejections on B-spline parts).
+- New selection mode "Holes / openings": a click on a hole wall highlights the whole hole and
+  lists it in Hole Healing; Ctrl+click adds more.
+- Known: closing a hole on B-spline geometry takes about 1-2 s (about 0.05 s on analytic geometry).
+
 ## 1.1.0 — 2026-12-07
 - Advanced Hole Healing for constant-profile openings: rectangular, square, elliptical, slot,
   Single-D, Double-D, D-SUB, anti-rotation (keyed), mixed arc-segment and irregular openings,

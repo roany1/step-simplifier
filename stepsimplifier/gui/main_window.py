@@ -299,15 +299,18 @@ class MainWindow(QMainWindow):
             m.addAction(a)
         m.addSeparator()
         sm = m.addMenu(tr("selection_mode"))
+        self._sel_actions = {}
         g = QActionGroup(self)
-        for k in ("component", "body", "face", "wire", "edge", "vertex"):
+        for k in ("component", "body", "face", "hole", "wire", "edge", "vertex"):
             key = {"component": "sel_component", "body": "sel_body", "face": "sel_face",
-                   "wire": "sel_wire", "edge": "sel_edge", "vertex": "sel_vertex"}[k]
+                   "hole": "sel_hole", "wire": "sel_wire", "edge": "sel_edge",
+                   "vertex": "sel_vertex"}[k]
             a = QAction(tr(key), self, checkable=True)
             a.setChecked(k == "component")
-            a.triggered.connect(lambda _=False, k_=k: self.viewer.set_selection_mode(k_))
+            a.triggered.connect(lambda _=False, k_=k: self._set_sel_mode(k_))
             g.addAction(a)
             sm.addAction(a)
+            self._sel_actions[k] = a
         for a in (self.a_isolate, self.a_hide, self.a_show, self.a_show_all):
             m.addAction(a)
         m.addSeparator()
@@ -580,8 +583,17 @@ class MainWindow(QMainWindow):
         self._sync = False
         self._update_props()
 
+    def _set_sel_mode(self, mode: str):
+        self.viewer.set_selection_mode(mode)
+        if mode == "hole":
+            self.show_panel("holes")
+            self.log(tr("hole_mode_hint"))
+
     def _viewer_selection(self):
         if self._sync or self.session is None:
+            return
+        if self.viewer.sel_mode == "hole":
+            self.panels["holes"].from_selection("pick", quiet=True)
             return
         uids = self.viewer.selected_uids()
         self._selection = uids
